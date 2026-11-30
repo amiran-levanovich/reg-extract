@@ -39,6 +39,16 @@ With 14 queries, one query is worth 7 points, so these differences are **not con
 2. **Ground truth** (`score`, 10 hand-labelled obligations from Articles 33–34): one run at k=5 scored precision 100% and recall 40%. 3 of the misses came from retrieval (those chunks were never retrieved) and 3 from granularity. It also caught a deadline that had a real quote but the wrong meaning, which the deterministic checks passed.
 3. **Error analysis over headline numbers:** at k=15, precision fell to 43%, but most "errors" were label format, duplicates, and Article 19 obligations that are real but outside the ground truth's scope.
 
+## Study notes (rendered)
+
+1. [The pipeline map](https://amiran-levanovich.github.io/reg-extract/lessons/0001-the-pipeline-map.html)
+2. [Parsing and chunking](https://amiran-levanovich.github.io/reg-extract/lessons/0002-parsing-and-chunking.html)
+3. [Retrieval](https://amiran-levanovich.github.io/reg-extract/lessons/0003-retrieval.html)
+4. [Extraction](https://amiran-levanovich.github.io/reg-extract/lessons/0004-extraction.html)
+5. [Evaluation and testing](https://amiran-levanovich.github.io/reg-extract/lessons/0005-evaluation-and-testing.html)
+
+Reference: [glossary](https://amiran-levanovich.github.io/reg-extract/reference/glossary.html) · [pipeline sheet](https://amiran-levanovich.github.io/reg-extract/reference/pipeline.html) · [tool choices](https://amiran-levanovich.github.io/reg-extract/reference/tool-choices.html)
+
 ## Run it
 
 Requires [uv](https://docs.astral.sh/uv/). The extraction steps also need the [Claude Code](https://claude.com/claude-code) CLI, logged in. They call `claude -p`, so no API key is needed.
