@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tool Choices</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><a href="pipeline.html">← Pipeline sheet</a><a href="glossary.html">Glossary →</a></nav>
+<h1>Tool choices</h1>
+<p class="sub">Decide based on the documents. Grows with each lesson.</p>
+
+<h2>Parsing</h2>
+<div class="wrap"><table>
+<tr><th>Situation</th><th>Choose</th></tr>
+<tr><td>HTML/XML source exists</td><td>Skip the PDF and parse the structured source</td></tr>
+<tr><td>Simple text-layer PDF</td><td>pypdf + per-publisher cleaning rules (headers, whitespace)</td></tr>
+<tr><td>Tables, multi-column</td><td>Layout-aware: pdfplumber, PyMuPDF, Docling, Unstructured</td></tr>
+<tr><td>Scans (no text layer)</td><td>OCR (Tesseract / Textract / Azure DI) or a vision LLM</td></tr>
+<tr><td>Confidential docs</td><td>Local parsers over cloud APIs</td></tr>
+</table></div>
+<p><strong>Test with:</strong> structural invariants (numbering with no gaps, known counts), near-empty-page detection, known-string spot checks. <strong>Pick by:</strong> benchmarking 2–3 parsers on a sample of your real documents.</p>
+
+<h2>Chunking</h2>
+<div class="wrap"><table>
+<tr><th>Strategy</th><th>Good</th><th>Bad</th></tr>
+<tr><td>Fixed size (± overlap)</td><td>Trivial, uniform sizes</td><td>Cuts sentences and obligations; no labels</td></tr>
+<tr><td>Structure-aware (article / paragraph)</td><td>Whole units, metadata labels, citable</td><td>Uneven sizes (Article 4 = 8.7k chars)</td></tr>
+<tr><td>Hierarchical (structure + size cap)</td><td>Best of both</td><td>Needs per-document-type rules</td></tr>
+<tr><td>+ contextual header</td><td>Chunk stands alone when retrieved</td><td>LLM-written context costs a call per chunk</td></tr>
+</table></div>
+
+<h2>Retrieval</h2>
+<div class="wrap"><table>
+<tr><th>Situation</th><th>Choose</th></tr>
+<tr><td>Exact reference in query ("Article 25")</td><td>Metadata lookup, not search</td></tr>
+<tr><td>Paraphrased questions</td><td>Vector search (embeddings)</td></tr>
+<tr><td>Rare exact terms, IDs, codes</td><td>BM25 (keyword)</td></tr>
+<tr><td>Mixed / unknown</td><td>Hybrid (RRF), then a reranker on the top 20–150</td></tr>
+<tr><td>Choosing k</td><td>Read the recall@k curve; pay tokens for recall</td></tr>
+</table></div>
+<p><strong>Test with:</strong> recall@k on a labelled test set. Small sets (≈14 queries) can't separate methods, so grow them first. Decide article-level vs paragraph-level correctness before measuring.</p>
+
+<h2>Extraction</h2>
+<div class="wrap"><table>
+<tr><th>Decision</th><th>Choose</th></tr>
+<tr><td>Getting JSON</td><td>Structured outputs (JSON schema), then Pydantic validation at the trust boundary</td></tr>
+<tr><td>Closed categories</td><td><code>Literal</code> / enum</td></tr>
+<tr><td>Possibly absent value</td><td>Explicit <code>None</code>; never force a string</td></tr>
+<tr><td>Evidence</td><td><code>source_quote</code> + location (article) on every item</td></tr>
+<tr><td>Normalised values (hours, dates)</td><td>Deterministic code on the raw value, not the LLM</td></tr>
+<tr><td>Model size</td><td>Smallest that passes the eval; compare accuracy vs cost per document</td></tr>
+</table></div>
+<p><strong>Watch for:</strong> nulls in disguise, granularity drift between runs, empty results that hide retrieval misses (log the retrieved chunks).</p>
+
+<h2>Evaluation &amp; testing</h2>
+<div class="wrap"><table>
+<tr><th>Layer</th><th>When</th><th>Catches</th></tr>
+<tr><td>A · Deterministic checks (schema, label exists, quote in source, value covered by quote)</td><td>Every item, production</td><td>Invented labels/numbers, misattributed quotes</td></tr>
+<tr><td>B · Ground truth (item precision/recall, per-field accuracy)</td><td>Every prompt/model/chunking/k change; threshold gates</td><td>Wrong meaning, misses</td></tr>
+<tr><td>C · Monitoring + human review queue</td><td>Continuous</td><td>Drift, new formats, model updates</td></tr>
+</table></div>
+<p><strong>Golden set size:</strong> margin of error ≈ ±2·√(p(1−p)/n). At 85%: n=14 gives ±19 pts, n=100 gives ±7, n=400 gives ±3.5. Start with 50–100 items stratified by document type and edge case; grow it from production failures; keep a held-out part so prompts don't overfit to it.</p>
+<p><strong>Habits:</strong> attribute every miss to a stage (was it retrieved?); error analysis by type before trusting a headline metric; define granularity and scope in writing; repeat runs because output is non-deterministic.</p>
+</main></body></html>

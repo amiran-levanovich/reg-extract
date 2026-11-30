@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><a href="../lessons/0001-the-pipeline-map.html">← Lesson 1</a><a href="pipeline.html">Pipeline sheet</a> · <a href="tool-choices.html">Tool choices →</a></nav>
+<h1>Glossary</h1>
+<p class="sub">Every lesson uses these terms with exactly these meanings.</p>
+<div class="wrap"><table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Parsing</td><td>Turning a file (PDF, HTML, scan) into text, ideally keeping structure: headings, articles, tables, reading order.</td></tr>
+<tr><td>OCR</td><td>Optical character recognition. Needed when a PDF page is an image (a scan) with no text layer.</td></tr>
+<tr><td>Chunk</td><td>One piece of a document, the unit that gets indexed and retrieved. For regulations, ideally one article or paragraph.</td></tr>
+<tr><td>Overlap</td><td>Each fixed-size chunk repeats the last N characters of the previous one, so text cut at one edge appears whole in the next.</td></tr>
+<tr><td>Metadata</td><td>Labels stored with a chunk (article number, recital vs article, page). Used to filter retrieval and to cite sources.</td></tr>
+<tr><td>Structural invariant</td><td>A fact you know about a document before parsing it (99 articles, numbered with no gaps). Assert it as a parser test.</td></tr>
+<tr><td>Embedding</td><td>A list of numbers (a vector) a model produces for a text, so that texts with similar meaning get nearby vectors.</td></tr>
+<tr><td>Vector search</td><td>Find chunks whose embeddings are closest (usually by cosine similarity) to the query's embedding. Good at meaning, weak at exact identifiers.</td></tr>
+<tr><td>BM25</td><td>A classic keyword ranking function. Scores chunks by shared words, weighting rare words higher. Good at exact terms like "Article 33".</td></tr>
+<tr><td>Hybrid search</td><td>Run vector search and BM25, then merge the two ranked lists (e.g. reciprocal rank fusion).</td></tr>
+<tr><td>Top-k</td><td>The k best-ranked chunks retrieval returns (e.g. k = 5).</td></tr>
+<tr><td>Recall@k</td><td>Share of test queries where the correct chunk is inside the top k. The main retrieval metric.</td></tr>
+<tr><td>Cosine similarity</td><td>How closely two vectors point the same way (1 = same direction). The score vector search ranks by.</td></tr>
+<tr><td>Reciprocal rank fusion (RRF)</td><td>Merging ranked lists: each list gives a chunk 1/(60 + rank) points. Uses ranks because the scores from different methods aren't comparable.</td></tr>
+<tr><td>Test set (golden set)</td><td>Queries labelled with the chunk that answers them. Hand-made, LLM-generated, or from production. Recall@k is computed on it.</td></tr>
+<tr><td>Reranker</td><td>A slower, more precise model that re-scores the top candidates by reading query and chunk together.</td></tr>
+<tr><td>Schema</td><td>The fixed shape the extracted data must have: field names, types, required or nullable. In Python: a Pydantic model.</td></tr>
+<tr><td>Structured output</td><td>LLM mode that forces the response to match a JSON schema. Guarantees shape, not truth.</td></tr>
+<tr><td>Trust boundary</td><td>Where outside data (an API response, LLM output, user input) enters your system. Validate there.</td></tr>
+<tr><td>Null in disguise</td><td>A filler string ("No separate deadline…", "N/A") where the schema should have allowed null.</td></tr>
+<tr><td>Grounding</td><td>Every extracted value points to evidence in the source (a quote, page, article) that can be checked.</td></tr>
+<tr><td>Hallucination</td><td>A value the model produced that the source does not support.</td></tr>
+<tr><td>Ground truth</td><td>A hand-checked set of correct answers for some documents. Evaluation compares pipeline output against it.</td></tr>
+<tr><td>Precision / recall (fields)</td><td>Precision: of the values extracted, how many are correct. Recall: of the values that should exist, how many were found.</td></tr>
+<tr><td>Error analysis</td><td>Sorting failures into types (missing, wrong value, null-vs-value, format, out of scope) to find what to fix first.</td></tr>
+<tr><td>Regression threshold</td><td>An eval gate like "recall may not drop more than 2 points". Used instead of exact equality because LLM output varies.</td></tr>
+<tr><td>Review queue</td><td>Items that failed automatic checks, sent to a person to confirm or correct.</td></tr>
+<tr><td>Context window</td><td>How much text an LLM can read in one call. If the whole document fits, retrieval may be unnecessary.</td></tr>
+</table></div>
+</main></body></html>

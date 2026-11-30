@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Downloaded document, caches, run outputs
+data/
+
+# Personal study workspace (kept local)
+MISSION.md
+NOTES.md
+learning-records/
+lessons/0006-tool-choices-and-your-story.html

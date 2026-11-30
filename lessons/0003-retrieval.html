@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retrieval</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><span>Lesson 3 of 5 · 25 min · lab</span><span><a href="0002-parsing-and-chunking.html">← Lesson 2</a> · <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/tool-choices.html">Tool choices</a></span></nav>
+
+<h1>Retrieval</h1>
+<p class="sub">Measure whether the right chunk makes the top k, then read the misses. The misses teach more than the score.</p>
+
+<div class="win"><strong>Your win:</strong> you've computed recall@k for three search methods on your own test set, and you can explain why the result is <em>not</em> a verdict.</div>
+
+<h2>How it works, in three sentences</h2>
+<p>Score <strong>every</strong> chunk against the query, sort the chunks, and keep the top <strong>k</strong>. There are two scorers. <strong>BM25</strong> counts shared words, and rare words count more. <strong>Vector search</strong> embeds the query and returns the chunks whose vectors point the same way (cosine similarity). In the lab, the embeddings come from <code>bge-small-en-v1.5</code>, a small local model, so there's no API cost.</p>
+<p><strong>Hybrid</strong> merges the two ranked lists with <em>reciprocal rank fusion</em>: each list gives a chunk <code>1/(60 + rank)</code> points. It uses ranks instead of raw scores because BM25 scores and cosine scores are on different scales.</p>
+
+<h2>Lab</h2>
+<p class="note">Run from <code>~/projects/code/reg-extract</code>. The first vector run takes about 30 s while it embeds the 562 chunks. After that it's cached.</p>
+
+<h3>Step 1: same meaning, different words</h3>
+<pre>uv run lab.py search "legal grounds that make processing lawful" --method bm25
+uv run lab.py search "legal grounds that make processing lawful" --method vector</pre>
+<p>Is <code>Article 6(1)</code> in the BM25 list? (It's at rank 20.) With vector search it's rank 1. The article says "Processing shall be lawful only if…", so the query and the text share the <em>meaning</em> but few of the exact <em>words</em>.</p>
+
+<h3>Step 2: score all three methods</h3>
+<pre>uv run lab.py eval --method bm25
+uv run lab.py eval --method vector
+uv run lab.py eval --method hybrid</pre>
+<p>The test set is 14 questions, each labelled with the one chunk that answers it. Expect roughly: <strong>BM25 71%, vector 86%, hybrid 79%</strong> recall@5.</p>
+
+<h3>Step 3: move k</h3>
+<pre>uv run lab.py eval --method vector --k 1
+uv run lab.py eval --method vector --k 20</pre>
+<p>Recall climbs from 43% at k=1 to 100% at k=20. A bigger k means a better chance the right chunk is in, but the LLM has more text to read (cost) and more text to get distracted by. For extraction, a k of 10–20 small chunks is usually affordable. Pick k by <em>reading this curve</em>, not by habit.</p>
+
+<h2>Read the misses</h2>
+<p>Each <code>MISS</code> line shows where the right chunk actually ranked. Three are worth understanding:</p>
+
+<div class="card"><strong>1 · "Article 25" (BM25 rank 16).</strong> Run <code>uv run lab.py search "Article 25" --method bm25</code>. The top hit is Article 94, because "repealed with effect from <em>25</em> May 2018". "Article" appears in almost every chunk, so it carries almost no weight, and "25" is ambiguous.<br>
+<strong>Lesson:</strong> a lookup by exact ID shouldn't go through search at all. Detect the reference ("Article 25") and fetch the chunk by its <em>metadata label</em>. It's deterministic and always right.</div>
+
+<div class="card"><strong>2 · "when is a data protection officer required" (vector rank 11).</strong> The top 5 are all Articles 37 and 38, the right topic, but the paragraphs that say <em>who the DPO is</em> beat 37(1), which says <em>when you need one</em>.<br>
+<strong>Lesson:</strong> is that a miss? If extraction needs the whole article, it's a hit. Scoring by paragraph or by article is a <em>test-set design decision</em>, and it changes the number. Decide what "correct" means before you measure.</div>
+
+<div class="card"><strong>3 · Hybrid lost to vector at k=5, but won at k=1 (50% vs 43%) and at k=10 (93% vs 86%).</strong> With 14 queries, one query is worth 7 points, so all of these gaps are one query wide.<br>
+<strong>Lesson:</strong> 14 queries can't tell these methods apart. Anthropic's published comparisons ran across many datasets (<a href="https://www.anthropic.com/news/contextual-retrieval">source</a>). A senior answer: <em>"too few queries to conclude; I'd grow the test set first."</em></div>
+
+<h2>Where test sets come from</h2>
+<ul>
+<li><strong>Hand-labelled</strong> by a domain expert: the best quality, and slow to build.</li>
+<li><strong>Synthetic:</strong> an LLM writes a question <em>for</em> each chunk, so the answer chunk is known by construction. It's cheap and scales. Spot-check it, because generated questions often copy the chunk's own words, which flatters BM25.</li>
+<li><strong>From production:</strong> real user queries and real failures, labelled afterwards. These are the most realistic.</li>
+</ul>
+
+<h2>The improvement menu</h2>
+<p>Each of these should be judged with the same eval, before and after:</p>
+<div class="wrap"><table>
+<tr><th>Lever</th><th>What it fixes</th></tr>
+<tr><td>Metadata lookup / filters</td><td>Exact references; "only binding articles"</td></tr>
+<tr><td>Contextual chunk headers</td><td>Chunks that make no sense alone. Anthropic: 35% fewer top-20 failures, 49% with BM25 added (<a href="https://www.anthropic.com/news/contextual-retrieval">source</a>)</td></tr>
+<tr><td>Reranker</td><td>Right topic, wrong order (the DPO case). A model reads query and chunk together and re-scores the top ~20–150</td></tr>
+<tr><td>Better embedding model</td><td>Weak meaning matches. Swap it, re-embed, re-run the eval</td></tr>
+<tr><td>Bigger k</td><td>Low recall, paid for in tokens</td></tr>
+</table></div>
+
+<hr>
+<h2>Check yourself</h2>
+
+<div class="quiz" data-answer="3"><p class="q">1. BM25 ranks Article 6(1) 20th for "legal grounds that make processing lawful"; vector search ranks it 1st. Why?</p>
+<button>BM25 index was built wrong</button><button>Vector search reads more chunks</button><button>Query was too long overall</button><button>Same meaning, different words used</button>
+<p class="why">BM25 only sees shared words. Embeddings place paraphrases close together.</p></div>
+
+<div class="quiz" data-answer="0"><p class="q">2. A run reports recall@5 = 12/14. What does that mean?</p>
+<button>Target in top five, twelve times</button><button>Twelve of fourteen fields extracted correctly</button><button>Five chunks scored above twelve points</button><button>Twelve chunks returned for each query</button>
+<p class="why">For 12 of the 14 test queries, the labelled chunk appeared somewhere in the top 5. It measures retrieval only, not extraction.</p></div>
+
+<div class="quiz" data-answer="2"><p class="q">3. The query is literally "Article 25". What's the best approach?</p>
+<button>Raise k to fifty chunks</button><button>Use larger embedding model instead</button><button>Look up label in metadata</button><button>Add more overlap between chunks</button>
+<p class="why">Exact references are lookups, not searches. A label lookup is deterministic, and that's why you kept the labels in lesson 2.</p></div>
+
+<div class="quiz" data-answer="1"><p class="q">4. With 14 queries, hybrid scores 79% and vector scores 86% at k=5. What do you conclude?</p>
+<button>Drop BM25, vector is better</button><button>Difference is one query, inconclusive</button><button>Hybrid search is broken here</button><button>Use k equals one instead</button>
+<p class="why">One query equals 7 points. And at k=1 and k=10 the order flips. Grow the test set before deciding.</p></div>
+
+<div class="quiz" data-answer="3"><p class="q">5. (From lesson 2) Fixed-size chunks <em>with overlap</em> still lack what?</p>
+<button>Any text from the article</button><button>Whole sentences at chunk edges</button><button>A uniform, predictable chunk size</button><button>Which article they belong to</button>
+<p class="why">Overlap repairs cut sentences, but a blind split still carries no label, so you can't filter or cite.</p></div>
+<p class="score" id="score"></p>
+
+<hr>
+<h2>In one paragraph</h2>
+<div class="card">"I built a small labelled test set, 14 questions on GDPR, and measured recall@k. Vector search got 86% at k=5 and hybrid 79%. But that's a one-query difference, so I wouldn't conclude anything from it. The misses taught me more: a literal 'Article 25' query should be a metadata lookup, not a search, and one 'miss' was the right article but the wrong paragraph. That's really a question of how you define correct in the test set."</div>
+
+<h2>Go deeper (one source)</h2>
+<p><a href="https://www.anthropic.com/news/contextual-retrieval">Anthropic, "Introducing Contextual Retrieval"</a>. This time read the <strong>second half</strong>: the results, reranking, and how they measure failure at top-20. You'll recognise every term now.</p>
+
+<div class="card">Anything unclear? <strong>Ask me in the terminal.</strong> Questions like "what's cosine similarity, geometrically?" or "how does a reranker differ from embeddings?" are good ones.</div>
+
+<nav class="course"><a href="0002-parsing-and-chunking.html">← Lesson 2</a><a href="0004-extraction.html">Next: Lesson 4 · Extraction →</a></nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

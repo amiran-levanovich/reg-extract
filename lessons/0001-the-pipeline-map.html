@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Pipeline Map</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><span>Lesson 1 of 5 · 15 min</span><span><a href="../reference/glossary.html">Glossary</a> · <a href="../reference/pipeline.html">Pipeline sheet</a></span></nav>
+
+<h1>The pipeline map</h1>
+<p class="sub">Six stages, one job each, and the way each one fails without telling you.</p>
+
+<div class="win"><strong>Your win:</strong> explain the whole pipeline in 2 minutes and name what breaks at each stage.</div>
+
+<h2>First: RAG is not the job</h2>
+<p><strong>RAG</strong> answers questions: find relevant text, then let an LLM write an answer.
+<strong>Extraction</strong> fills a fixed schema: "for this regulation, list every obligation with its article, who it applies to, and its deadline."</p>
+<p>Compliance data work is extraction plus <em>proving the data is correct</em>. Retrieval is only a helper inside it: it points the LLM at the right few pages out of hundreds.</p>
+
+<h2>The six stages</h2>
+<div class="pipe"><span>Parse</span><i>→</i><span>Chunk</span><i>→</i><span>Index</span><i>→</i><span>Retrieve</span><i>→</i><span>Extract</span><i>→</i><span>Validate</span></div>
+
+<h3>1 · Parse: PDF → text</h3>
+<p>A PDF stores characters at positions on a page, not paragraphs. A parser rebuilds the reading order. Simple parsers like pypdf output one long character stream and lose structure such as paragraphs and tables (<a href="https://arxiv.org/html/2401.12599v1">study</a>). Scanned pages have no text at all and need OCR.<br><small>Fails silently: a table becomes word soup, and nothing downstream can fix it.</small></p>
+
+<h3>2 · Chunk: text → pieces</h3>
+<p>Split the text into pieces small enough to retrieve precisely. Regulations come with natural boundaries (article, paragraph), so use them, and keep the article number attached to each chunk.<br><small>Fails silently: "The controller shall notify…" lands in one chunk and "…within 72 hours" in the next.</small></p>
+
+<h3>3 · Index: two ways to find a chunk</h3>
+<p><strong>Embeddings</strong> turn each chunk into a vector, so a search finds similar <em>meaning</em>. <strong>BM25</strong> is classic keyword search, so it finds exact <em>words</em>. Anthropic's example: embeddings can miss an exact match like "Error code TS-999" (<a href="https://www.anthropic.com/news/contextual-retrieval">source</a>). In regulations, the exact identifiers are article numbers and defined terms. Using both is called <em>hybrid search</em>.</p>
+
+<h3>4 · Retrieve: query → top-k chunks</h3>
+<p>For each thing you want to extract, fetch the k best chunks.<br><small>Fails silently: if the right chunk isn't in the top k, the LLM never sees it, and it extracts from the wrong text or returns nothing. Measured with <em>recall@k</em>.</small></p>
+
+<h3>5 · Extract: chunks → schema</h3>
+<p>The LLM fills a Pydantic-style schema from the retrieved chunks. Structured output forces valid JSON. That guarantees the <em>shape</em> of the answer, <strong>not that it's true</strong>. So ask for a verbatim source quote with every value.</p>
+
+<h3>6 · Validate: prove it</h3>
+<p>This is the "data correctness" part of the job description, and it's where your own monitoring experience applies. Four layers, from cheap to expensive:</p>
+<ol>
+<li>Schema check: right types, required fields present.</li>
+<li>Grounding check: the quoted text really appears in the source. A plain string search, no LLM needed.</li>
+<li>Business rules: deadlines parse as durations, and article numbers exist in the document.</li>
+<li>Evaluation: compare against a hand-checked <em>ground truth</em> set and score each field's precision and recall (<a href="https://arxiv.org/html/2602.12247">ExtractBench</a>).</li>
+</ol>
+
+<h2>Two ideas that make you sound senior</h2>
+<div class="card"><strong>Errors compound and stay silent.</strong> Each stage passes garbage along without complaining. So <em>measure each stage separately</em>: retrieval recall on its own, then extraction accuracy on its own. Otherwise, when the end result is wrong, you can't tell which stage broke.</div>
+<div class="card"><strong>Question the pipeline itself.</strong> Anthropic notes that a knowledge base under about 200k tokens can go straight into the prompt (<a href="https://www.anthropic.com/news/contextual-retrieval">source</a>). For a single regulation, first try skipping retrieval. Retrieval becomes worth it when you have many documents, need to control cost per document, or the document is too long.</div>
+
+<hr>
+<h2>Check yourself</h2>
+<p class="note">Answer from memory, without scrolling up. Effortful recall is what makes it stick.</p>
+
+<div class="quiz" data-answer="1"><p class="q">1. Retrieval returns the wrong chunks. What does the extraction step typically do?</p>
+<button>Raises an error and stops</button><button>Fills fields from wrong text</button><button>Retries retrieval with better query</button><button>Leaves every field empty automatically</button>
+<p class="why">It doesn't know they're wrong. It extracts confidently from whatever it gets, or returns nulls. That's why retrieval gets its own metric.</p></div>
+
+<div class="quiz" data-answer="0"><p class="q">2. A query mentions "Article 33". Which index reliably matches that exact identifier?</p>
+<button>BM25 keyword index search</button><button>Dense embedding vector search</button><button>Pydantic schema field validation</button><button>PDF layout parser output</button>
+<p class="why">Embeddings capture meaning and blur exact tokens. Keyword search matches "33" literally, which is why hybrid search exists.</p></div>
+
+<div class="quiz" data-answer="3"><p class="q">3. The LLM returned JSON that passes the schema. What does that prove?</p>
+<button>Values are correct and grounded</button><button>Retrieval found every relevant chunk</button><button>The parser kept all tables</button><button>Shape is right, not truth</button>
+<p class="why">Structured output guarantees format only. Truth needs grounding checks and ground truth evaluation.</p></div>
+
+<div class="quiz" data-answer="2"><p class="q">4. What's the cheapest first check that an extracted quote isn't invented?</p>
+<button>Ask the model to double-check</button><button>Increase the chunk overlap size</button><button>Search the quote in source</button><button>Switch to bigger embedding model</button>
+<p class="why">A deterministic string search costs nothing and can't hallucinate. Asking an LLM to check an LLM is weaker and costs money.</p></div>
+
+<div class="quiz" data-answer="1"><p class="q">5. One regulation, about 40k tokens. What's the simplest sound first design?</p>
+<button>Build a vector database first</button><button>Put entire document in prompt</button><button>Fine-tune a model on it</button><button>Chunk it into single sentences</button>
+<p class="why">It fits in the context window, so start simple. Add retrieval when scale, cost or length demand it.</p></div>
+<p class="score" id="score"></p>
+
+<hr>
+<h2>The 2-minute drill</h2>
+<p>Close this tab, or scroll so the lesson is out of view. Then type how you'd explain this pipeline to a colleague who asks <em>"so what would you build here?"</em> Only after that, open the model answer and compare.</p>
+<textarea placeholder="Your version, from memory..."></textarea>
+<details><summary>Model answer (open after writing yours)</summary>
+<p>"The core problem is turning regulatory PDFs into structured data you can trust. The pipeline goes like this. You parse the PDF and keep its structure, because if parsing breaks, nothing after it can recover. You split the text along the document's own structure, like one article per chunk, so obligations stay whole. You index those chunks two ways: embeddings for meaning, and keyword search for exact references like article numbers. Then for each thing you want, you retrieve the top few chunks and have an LLM fill a fixed schema, with a source quote for every value. The part I find most interesting is validation: check the schema, check the quote really exists in the source, check business rules, and measure each field's precision and recall against a hand-checked set. I'd measure each stage separately, because errors are silent and they compound."</p>
+<p class="note">Compare: did you mention all six stages? A silent failure? Measuring each stage separately? Validation, not just extraction?</p>
+</details>
+
+<hr>
+<h2>Go deeper (one source)</h2>
+<p><a href="https://www.anthropic.com/news/contextual-retrieval">Anthropic, "Introducing Contextual Retrieval"</a>. About 15 minutes. Read the first half, up to the results charts. It covers chunking, embeddings, BM25 and reranking with real numbers.</p>
+
+<div class="card">Anything unclear? <strong>Ask me in the terminal.</strong> Questions like "why does BM25 find exact words?" or "what's a vector, really?" are exactly what I'm here for.</div>
+
+<nav class="course"><a href="0002-parsing-and-chunking.html">Next: Lesson 2 · Parsing &amp; chunking →</a></nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

@@ -1,0 +1,11 @@
+[project]
+name = "reg-extract"
+version = "0.1.0"
+description = "Study project: extracting and validating obligations from a regulation (GDPR) with retrieval + LLM structured output"
+requires-python = ">=3.10"
+dependencies = [
+    "fastembed>=0.9.1",
+    "numpy>=2.2.6",
+    "pydantic>=2.14.4",
+    "pypdf>=7.2.0",
+]

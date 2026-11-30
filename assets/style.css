@@ -1,0 +1,53 @@
+/* Shared course stylesheet. Every lesson and reference links this. */
+:root {
+  --bg: #fffff8; --fg: #1f1f1f; --muted: #6b6b6b; --rule: #ddd8c8;
+  --accent: #8a3b12; --ok: #2f6b2f; --bad: #9b2226; --card: #f6f3e7;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161513; --fg: #e9e6dc; --muted: #9a968a; --rule: #34322c;
+    --accent: #e39a6b; --ok: #8fc98f; --bad: #ef8a8f; --card: #201f1b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 19px/1.55 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 16px 5rem; }
+h1 { font-weight: 400; font-size: 2.1rem; line-height: 1.15; margin: 0 0 .3rem; }
+h2 { font-weight: 400; font-style: italic; font-size: 1.45rem; margin: 2.4rem 0 .6rem; }
+h3 { font-size: 1.05rem; margin: 1.6rem 0 .3rem; }
+.sub { color: var(--muted); margin: 0 0 2rem; }
+a { color: var(--accent); }
+code, pre { font-family: var(--mono); font-size: .82em; }
+pre { background: var(--card); padding: .8rem 1rem; overflow-x: auto; border-radius: 4px; }
+small, .note { color: var(--muted); font-size: .85em; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 2.5rem 0; }
+.win { border-left: 3px solid var(--accent); padding: .2rem 0 .2rem 1rem; margin: 1.5rem 0; }
+.card { background: var(--card); border-radius: 6px; padding: 1rem 1.2rem; margin: 1rem 0; }
+table { border-collapse: collapse; width: 100%; font-size: .9em; margin: 1rem 0; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .5rem; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; }
+.wrap { overflow-x: auto; }
+details { background: var(--card); border-radius: 6px; padding: .6rem 1rem; margin: .8rem 0; }
+details summary { cursor: pointer; color: var(--accent); }
+textarea { width: 100%; min-height: 8rem; font: inherit; font-size: .9em; padding: .6rem;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--rule); border-radius: 4px; }
+nav.course { font-size: .85em; color: var(--muted); display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+/* Pipeline diagram */
+.pipe { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1.2rem 0; font-size: .85em; }
+.pipe span { border: 1px solid var(--accent); border-radius: 4px; padding: .25rem .55rem; }
+.pipe i { color: var(--muted); font-style: normal; }
+
+/* Quiz component (assets/quiz.js) */
+.quiz { margin: 1.4rem 0; }
+.quiz p.q { font-weight: 600; margin-bottom: .5rem; }
+.quiz button { display: block; width: 100%; text-align: left; font: inherit; font-size: .9em;
+  margin: .3rem 0; padding: .5rem .8rem; background: var(--card); color: var(--fg);
+  border: 1px solid var(--rule); border-radius: 4px; cursor: pointer; }
+.quiz button.right { border-color: var(--ok); color: var(--ok); }
+.quiz button.wrong { border-color: var(--bad); color: var(--bad); text-decoration: line-through; }
+.quiz .why { display: none; font-size: .88em; margin-top: .4rem; }
+.quiz.done .why { display: block; }
+.score { font-size: .9em; color: var(--muted); }
+
+@media print { body { background: #fff; color: #000; font-size: 12pt; } details { display: block; } .quiz .why { display: block; } }

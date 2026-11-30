@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parsing and Chunking</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><span>Lesson 2 of 5 · 25 min · lab</span><span><a href="0001-the-pipeline-map.html">← Lesson 1</a> · <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/tool-choices.html">Tool choices</a></span></nav>
+
+<h1>Parsing and chunking</h1>
+<p class="sub">Break the GDPR PDF on purpose, then fix it. That gives you one true story you can tell.</p>
+
+<div class="win"><strong>Your win:</strong> you've watched fixed-size chunking cut "the controller shall" out of Article 33, and you can explain the fix and how you'd test it.</div>
+
+<p class="note">Run every command from <code>~/projects/code/reg-extract</code>. You read the output, not the code.</p>
+
+<h2>Part A · Parsing</h2>
+
+<h3>Step 1: see the raw parse</h3>
+<pre>uv run lab.py page 16</pre>
+<p>Look at the <strong>last line</strong>: <code>4.5.2016 L 119/16 Official Journal of the European Union EN</code>. That's the page footer. Once pages are joined, it lands in the middle of Recital 85, right between "becomes" and "aware". Also notice that lines break mid-sentence. pypdf only reads the characters off the page. It doesn't know what a paragraph is (<a href="https://arxiv.org/html/2401.12599v1">study</a>).</p>
+
+<h3>Step 2: clean it</h3>
+<pre>uv run lab.py page 16 --clean</pre>
+<p>The footer is gone. The cleaning is one regex for the footer plus whitespace normalisation. It's cheap, and it works only because this publisher's footer always has the same format. A new source means new rules, so cleaning rules are configured per publisher.</p>
+
+<h3>What a parser choice really depends on</h3>
+<div class="wrap"><table>
+<tr><th>Question about the documents</th><th>If yes, then</th></tr>
+<tr><td>Is there a cleaner source format (HTML, XML)?</td><td>Use it. A file you don't have to parse can't be parsed wrong.</td></tr>
+<tr><td>Is the page an image (a scan)?</td><td>OCR (Tesseract, Textract, Azure Document Intelligence), or a vision LLM.</td></tr>
+<tr><td>Do tables carry the data?</td><td>A layout-aware parser. Among tested parsers, only PyMuPDF, pdfplumber and Unstructured had built-in table extraction (<a href="https://arxiv.org/pdf/2604.12047">study</a>). Docling also detects tables.</td></tr>
+<tr><td>Plain single-column text, like this regulation?</td><td>A simple text extractor (pypdf) plus cleaning rules is enough.</td></tr>
+<tr><td>Are the documents confidential?</td><td>Prefer local parsers over cloud APIs.</td></tr>
+</table></div>
+<p>No parser wins everywhere. Results vary by document category (<a href="https://arxiv.org/html/2410.09871v2">comparative study</a>), and most "best parser" rankings online are written by parser vendors. Senior answer: <em>"I'd benchmark two or three on a sample of our actual documents."</em></p>
+
+<h3>How you test a parser: structural invariants</h3>
+<div class="card">You know facts about the document before you parse it. GDPR has <strong>99 articles numbered 1–99</strong> and <strong>173 recitals</strong>. Assert those facts:
+<pre>uv run lab.py selftest</pre>
+If a parser update drops a page, merges two articles or leaks a footer, this test fails loudly instead of corrupting data quietly. Every regulation gives you invariants like these for free: numbering with no gaps, article titles, required sections.</div>
+<p class="note">A real finding from building this: my first recital count came out as 191, not 173, because footnotes are also formatted like "(1) OJ C …". The invariant caught it, and the fix was to accept only the next number in the sequence.</p>
+
+<h2>Part B · Chunking</h2>
+
+<h3>Step 3: blind fixed-size chunks</h3>
+<pre>uv run lab.py chunk fixed --size 400 --find "72 hours"</pre>
+<p>Two chunks match. Read the second one (from Article 33). It starts with <code>e, not later than 72 hours</code>. The words <strong>"the controller shall"</strong> fell into the previous chunk. This chunk says a breach must be notified within 72 hours, but not <em>who</em> must do it. The label is <code>?</code>, so you can't tell whether it's a binding article or a recital either.</p>
+
+<h3>Step 4: try overlap</h3>
+<pre>uv run lab.py chunk fixed --size 400 --overlap 100 --find "72 hours"</pre>
+<p>Overlap means each chunk repeats the end of the previous one, so a sentence cut at one edge appears whole in the next chunk. It helps sometimes. Overlap still doesn't tell you which article you're in, though, and it inflates the index with duplicate text.</p>
+
+<h3>Step 5: chunk on the document's structure</h3>
+<pre>uv run lab.py chunk structure --find "72 hours"</pre>
+<p>Now you get two clean chunks: <strong>Recital 85</strong> ("the controller <em>should</em> notify", explanatory) and <strong>Article 33(1)</strong> ("the controller <em>shall</em>", binding). Each chunk is one numbered paragraph with its article title prepended in brackets.</p>
+<div class="card"><strong>Why the bracketed title matters:</strong> a chunk gets retrieved on its own, out of context. Adding its heading lets it stand alone. Anthropic's Contextual Retrieval goes further: an LLM writes 50–100 tokens of context for each chunk before indexing (<a href="https://www.anthropic.com/news/contextual-retrieval">source</a>).<br><br>
+<strong>Why the label matters:</strong> "Article 33(1)" is <em>metadata</em>. With it you can filter, for example to retrieve only binding articles and skip recitals, and you can cite where each value came from.</div>
+
+<h3>Step 6: the cost of structure</h3>
+<pre>uv run lab.py chunk structure</pre>
+<p>Look at the size spread: the median is about 430 characters and the max is <strong>8,667</strong> (Article 4, the definitions list). Structure gives uneven chunks. A giant chunk produces a blurry embedding that's about everything at once, and it costs a lot of tokens. The usual fix is <em>hierarchical splitting</em>: split by article, then by paragraph, then by list item, until each piece fits a size limit.</p>
+
+<h3>The trade-off in one line</h3>
+<p><strong>Too small</strong> loses context (who? which article?). <strong>Too big</strong> blurs the meaning and costs tokens. <strong>Best:</strong> cut on the document's own boundaries, keep its labels as metadata, and cap the size.</p>
+
+<hr>
+<h2>Check yourself</h2>
+<p class="note">From memory. Question 5 comes back from lesson 1 on purpose.</p>
+
+<div class="quiz" data-answer="2"><p class="q">1. A fixed-size chunk starts "e, not later than 72 hours…". What key information is lost?</p>
+<button>The deadline value itself</button><button>The page number footer</button><button>Who must take action</button><button>The paragraph count overall</button>
+<p class="why">"The controller shall" fell into the previous chunk. An obligation without its addressee is useless data.</p></div>
+
+<div class="quiz" data-answer="0"><p class="q">2. The parser returns almost no text for one page. What's the most likely cause?</p>
+<button>Page is scanned image</button><button>Chunk size too small</button><button>Embedding model is outdated</button><button>BM25 index not built</button>
+<p class="why">No text layer means nothing to extract. Detect near-empty pages and send them to OCR.</p></div>
+
+<div class="quiz" data-answer="3"><p class="q">3. You know GDPR has articles numbered 1 to 99. What's the best use of that fact?</p>
+<button>Set chunk size to 99</button><button>Retrieve top 99 chunks always</button><button>Ask LLM to count them</button><button>Assert parser output finds all</button>
+<p class="why">A structural invariant is a free, deterministic parser test. It fails loudly on dropped pages or merged articles.</p></div>
+
+<div class="quiz" data-answer="1"><p class="q">4. Why put the article title in front of each paragraph chunk?</p>
+<button>Makes chunks exactly equal size</button><button>Chunk carries its own context</button><button>Removes need for BM25 index</button><button>Lets parser skip page headers</button>
+<p class="why">Retrieval returns chunks out of context. The heading travels with the chunk, which helps both the embedding and the LLM.</p></div>
+
+<div class="quiz" data-answer="2"><p class="q">5. Extraction passed the schema check. Which check catches an invented quote next?</p>
+<button>Increase retrieval k to twenty</button><button>Rerun with bigger LLM model</button><button>Search quote in normalized source</button><button>Split chunks by fixed size</button>
+<p class="why">A deterministic grounding check. "Normalized" because the real quote crosses a line break in this PDF.</p></div>
+<p class="score" id="score"></p>
+
+<hr>
+<h2>In one paragraph</h2>
+<div class="card">"In my prototype on GDPR, fixed-size chunking cut Article 33 so the chunk said 'notify within 72 hours' without saying <em>who</em>. Splitting on article and paragraph boundaries fixed it, and keeping 'Article 33(1)' as metadata let me tell binding articles from recitals. I tested the parser with structural invariants, 99 articles and 173 recitals, which caught a footnote bug."</div>
+<p class="note">Every sentence in it is true: you ran these steps yourself.</p>
+
+<h2>Go deeper (one source)</h2>
+<p><a href="https://arxiv.org/html/2410.09871v2">"A Comparative Study of PDF Parsing Tools Across Diverse Document Categories"</a>. Read only the abstract and the conclusion (about 5 minutes). It's the evidence behind "it depends on the document type".</p>
+
+<div class="card">Anything unclear? <strong>Ask me in the terminal.</strong> Questions like "what would you do with a two-column PDF?" or "how big should chunks be?" are good ones.</div>
+
+<nav class="course"><a href="0001-the-pipeline-map.html">← Lesson 1</a><a href="0003-retrieval.html">Next: Lesson 3 · Retrieval →</a></nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

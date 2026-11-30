@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extraction</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><span>Lesson 4 of 5 · 25 min · lab</span><span><a href="0003-retrieval.html">← Lesson 3</a> · <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/tool-choices.html">Tool choices</a></span></nav>
+
+<h1>Extraction</h1>
+<p class="sub">Chunks plus schema plus instructions give you JSON. The schema decides which mistakes the model is even able to make.</p>
+
+<div class="win"><strong>Your win:</strong> you've watched a badly designed schema force the model to put junk into a field, and you can name four rules for designing a good one.</div>
+
+<h2>How you get JSON out of an LLM</h2>
+<ol>
+<li><strong>Ask for JSON in the prompt.</strong> It usually works, and sometimes it doesn't: a missing bracket, chatty text before the JSON, a renamed field.</li>
+<li><strong>Structured outputs.</strong> You pass a JSON Schema and the model's output is <em>constrained</em> to match it, so it always parses (<a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">Claude docs</a>). The lab does this through <code>claude -p --json-schema</code>, with the schema generated from a Pydantic model.</li>
+<li><strong>Validate anyway.</strong> The lab runs <code>model_validate()</code> on the result. The LLM's output crosses a <em>trust boundary</em> into your system, so check it there just as you'd check any external API response.</li>
+</ol>
+<p>Remember: <strong>valid shape ≠ true content</strong>. Everything below is about the content.</p>
+
+<h2>Lab</h2>
+<p class="note">Each extract takes about 20 s (it calls Claude Haiku through Claude Code). Run from <code>~/projects/code/reg-extract</code>.</p>
+
+<h3>Step 1: a normal extraction</h3>
+<pre>uv run lab.py extract "personal data breach notification"</pre>
+<p>Check three things:</p>
+<ul>
+<li>The <code>retrieved:</code> line includes <strong>Recital 85 and Recital 87</strong>, yet no obligation is extracted from them. The prompt says <em>"Recitals ('should') are explanations, not obligations"</em>. That one line of <strong>domain knowledge in the prompt</strong> filtered out wrong input that retrieval let through.</li>
+<li>Article 33(3) turned into <strong>four</strong> obligations, one per list item. Is that right, or should it be one obligation, "notification must contain X, Y, Z"? That's a <em>granularity decision</em>. Write it into the schema description, or two runs will disagree.</li>
+<li>Look at the Article 33(1) <code>quote</code>. It ends at "<em>not later than</em>", because the PDF line ends there. The quote doesn't contain the "72 hours" it's supposed to support. Remember this for lesson 5.</li>
+</ul>
+
+<h3>Step 2: forbid null</h3>
+<pre>uv run lab.py extract "personal data breach notification" --strict</pre>
+<p><code>--strict</code> changes one thing in the schema: <code>deadline</code> becomes a required string, with no <code>null</code> allowed. Look at what the model wrote:</p>
+<pre>deadline:  No separate deadline; content requirement for the notification under paragraph 1
+deadline:  Applies when notification is not made within 72 hours</pre>
+<p>The first is a <strong>null in disguise</strong>, a sentence where "none" should be. Code that later parses deadlines into hours breaks on it. The second is plain wrong: 72 hours isn't the deadline for giving reasons. When the schema has no honest way to say "not stated", the model makes something up.</p>
+
+<h3>Step 3: garbage in</h3>
+<pre>uv run lab.py extract "Article 25" --method bm25 --k 1</pre>
+<p>From lesson 3, BM25 puts Article 94 first for this query ("25 May 2018"). With k=1, that's the only chunk the model sees, and the output is <strong>zero obligations</strong>. Is an empty result correct ("nothing to extract here") or a silent failure ("retrieval missed")? From the output alone <em>you can't tell</em>. That's why the lab saves the <code>retrieved</code> labels with every run, and why "expected obligations but got none" should raise an alert.</p>
+
+<h2>Four rules for the schema</h2>
+<div class="wrap"><table>
+<tr><th>Rule</th><th>Why (seen in this lab)</th></tr>
+<tr><td><strong>1. Closed sets become enums</strong> (<code>Literal["controller", "processor", …]</code>)</td><td>The model can't invent "data owner". Every value is one you can handle.</td></tr>
+<tr><td><strong>2. Allow null explicitly</strong> where the text may say nothing</td><td>Without it you get nulls in disguise and invented values (step 2).</td></tr>
+<tr><td><strong>3. Every value carries evidence</strong>: <code>source_quote</code> + <code>article</code></td><td>It makes the value checkable (lesson 5), and it gives a person reviewing it a place to look.</td></tr>
+<tr><td><strong>4. Field descriptions are instructions</strong></td><td>Granularity, units and "as stated vs normalised" all go in the schema's descriptions, so every run follows the same rules.</td></tr>
+</table></div>
+<p class="note">A fifth rule, for later: keep the <em>raw</em> value as stated ("without undue delay… 72 hours") and compute a <em>normalised</em> one (<code>72</code>, in hours) in deterministic code, not in the LLM. Code is testable. The LLM's arithmetic isn't something you can test.</p>
+
+<h2>Choosing the model</h2>
+<p>The lab uses Haiku because it's fast and cheap, and the text here is clean. Harder documents (tables, cross-references, long conditions) may need a bigger model. You decide the way you did in lesson 3: <strong>run the same eval with both models and compare accuracy against cost per document</strong>. Expect some run-to-run variation (run step 1 twice and compare the count). That's another reason to judge on a test set rather than on one run.</p>
+
+<hr>
+<h2>Check yourself</h2>
+
+<div class="quiz" data-answer="1"><p class="q">1. The schema makes <code>deadline</code> a required string. The text sets no deadline. What happens?</p>
+<button>Validation rejects the whole response</button><button>Model writes filler or invents value</button><button>Field is silently left out entirely</button><button>Claude asks a clarifying question first</button>
+<p class="why">The output has to match the schema, so the model fills the field with something: a "null in disguise" or a wrong value.</p></div>
+
+<div class="quiz" data-answer="3"><p class="q">2. What does structured output (a JSON schema) guarantee?</p>
+<button>Values are supported by source</button><button>Every obligation was found once</button><button>Quotes are copied character exact</button><button>Response parses and matches schema</button>
+<p class="why">Shape only. Truth, completeness and exact quotes all need checks downstream.</p></div>
+
+<div class="quiz" data-answer="0"><p class="q">3. Extraction returns zero obligations. What's the first thing to check?</p>
+<button>Which chunks retrieval actually returned</button><button>Whether the model was too small</button><button>Whether the schema allowed empty lists</button><button>Whether the prompt was too long</button>
+<p class="why">Empty can mean "nothing there" or "wrong chunks". The retrieved labels tell you which. That's why every run logs them.</p></div>
+
+<div class="quiz" data-answer="2"><p class="q">4. Why is <code>addressee</code> a <code>Literal[...]</code> rather than a free string?</p>
+<button>Literals make the model respond faster</button><button>Free strings break the JSON parser</button><button>Model cannot invent unknown categories then</button><button>Pydantic requires literals for every field</button>
+<p class="why">A closed set means every value is one your downstream code knows how to handle.</p></div>
+
+<div class="quiz" data-answer="1"><p class="q">5. (From lesson 3) Why can a reranker be more precise than embedding similarity?</p>
+<button>It uses a much larger index</button><button>It reads query and chunk together</button><button>It skips the first retrieval stage</button><button>It embeds chunks ahead of time</button>
+<p class="why">Embeddings encode chunks without ever seeing the query. A cross-encoder judges the pair jointly, so it's precise but only affordable on a shortlist.</p></div>
+<p class="score" id="score"></p>
+
+<hr>
+<h2>In one paragraph</h2>
+<div class="card">"I extracted obligations into a Pydantic schema using structured output, so every value comes with its article and a verbatim source quote. The most useful experiment was making the deadline field non-nullable: the model started writing things like 'No separate deadline…' into it, and one deadline was simply wrong. So my schema rules are: enums for closed sets, explicit null, evidence with every value, and the business rules written into the field descriptions."</div>
+
+<h2>Go deeper (one source)</h2>
+<p><a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">Claude docs: Structured outputs</a>. Skim the overview and the "limitations" section (about 10 minutes). One useful tip in there: prefer nested Pydantic models over <code>dict</code> fields.</p>
+
+<div class="card">Anything unclear? <strong>Ask me in the terminal.</strong> For example: "how would you extract from a table?" or "when would you use tool use instead?"</div>
+
+<nav class="course"><a href="0003-retrieval.html">← Lesson 3</a><a href="0005-evaluation-and-testing.html">Next: Lesson 5 · Evaluation &amp; testing →</a></nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>

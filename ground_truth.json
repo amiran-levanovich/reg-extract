@@ -1,0 +1,16 @@
+{
+  "query": "personal data breach notification",
+  "scope": "GDPR Articles 33-34, hand-labelled. One item per obligation; list items (a)-(d) count separately. 'may' clauses are not obligations.",
+  "obligations": [
+    {"article": "Article 33(1)", "addressee": "controller", "keywords": ["notify"], "deadline": "72 hours"},
+    {"article": "Article 33(1)", "addressee": "controller", "keywords": ["reason"], "deadline": null},
+    {"article": "Article 33(2)", "addressee": "processor", "keywords": ["notify"], "deadline": "without undue delay"},
+    {"article": "Article 33(3)", "addressee": "controller", "keywords": ["nature"], "deadline": null},
+    {"article": "Article 33(3)", "addressee": "controller", "keywords": ["contact"], "deadline": null},
+    {"article": "Article 33(3)", "addressee": "controller", "keywords": ["consequences"], "deadline": null},
+    {"article": "Article 33(3)", "addressee": "controller", "keywords": ["measures"], "deadline": null},
+    {"article": "Article 33(5)", "addressee": "controller", "keywords": ["document"], "deadline": null},
+    {"article": "Article 34(1)", "addressee": "controller", "keywords": ["communicate", "inform"], "deadline": "without undue delay"},
+    {"article": "Article 34(2)", "addressee": "controller", "keywords": ["plain language", "describe"], "deadline": null}
+  ]
+}

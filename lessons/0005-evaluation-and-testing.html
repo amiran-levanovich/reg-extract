@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evaluation and Testing</title><link rel="stylesheet" href="../assets/style.css"></head>
+<body><main>
+<nav class="course"><span>Lesson 5 of 5 · 30 min · lab</span><span><a href="0004-extraction.html">← Lesson 4</a> · <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/tool-choices.html">Tool choices</a></span></nav>
+
+<h1>Evaluation and testing</h1>
+<p class="sub">Building an extraction pipeline is cheap. Trusting it is the expensive part, and that's the job.</p>
+
+<div class="win"><strong>Your win:</strong> you can describe a three-layer evaluation strategy, and you've seen each layer catch an error the other layers missed.</div>
+
+<h2>Three layers</h2>
+<div class="wrap"><table>
+<tr><th>Layer</th><th>Runs</th><th>Catches</th><th>Cost</th></tr>
+<tr><td><strong>A · Deterministic checks</strong>: schema, the label exists, the quote is in the source, numbers in values appear in the quote</td><td>On every item, every run, in production</td><td>Invented labels, misattributed quotes, invented numbers</td><td>~Free, no LLM</td></tr>
+<tr><td><strong>B · Ground-truth evaluation</strong>: compare against hand-labelled answers, score precision/recall per item and accuracy per field</td><td>On every change: prompt, model, chunking, k</td><td>Wrong <em>meaning</em> with valid evidence; missed items</td><td>Labelling time</td></tr>
+<tr><td><strong>C · Production monitoring</strong>: failure rates, empty-result rate, null rate per field, items per document, sampled human review</td><td>Continuously</td><td>Drift: new document formats, model updates</td><td>Dashboards, reviewers</td></tr>
+</table></div>
+<p>Layer C is the same thinking as monitoring an integration: track error rates by category, then fix the largest category first.</p>
+
+<h2>Lab</h2>
+<p class="note">LLM output varies from run to run. Your numbers will differ from mine, and that's part of the lesson. Run from <code>~/projects/code/reg-extract</code>.</p>
+
+<h3>Step 1: layer A, deterministic checks</h3>
+<pre>uv run lab.py extract "personal data breach notification"
+uv run lab.py validate</pre>
+<p>In my run, the Article 33(1) item failed with <code>quote does not cover deadline number 72</code>. That's the lesson 4 cliffhanger. The quote is real, but it stops at a line break before "72 hours", so it doesn't prove the deadline. The check costs nothing, involves no LLM, and runs on every item.</p>
+
+<h3>Step 2: layer B, ground truth</h3>
+<pre>cat ground_truth.json
+uv run lab.py score</pre>
+<p>The ground truth holds 10 hand-labelled obligations from Articles 33–34. My run scored <strong>precision 100%, recall 40%</strong>. Don't stop at the numbers. Read the lines:</p>
+<ul>
+<li><strong>3 misses are retrieval's fault.</strong> 33(5), 34(1) and 34(2) were never in the <code>retrieved:</code> list at k=5. Extraction can't find what it was never shown. <em>Retrieval recall puts a ceiling on extraction recall.</em></li>
+<li><strong>3 misses are a granularity mismatch.</strong> This time the model merged 33(3)'s list (a)–(d) into one item. The ground truth counts four. In lesson 4 the same prompt produced four. The rule wasn't written into the schema, so it drifts between runs.</li>
+<li><strong>One <code>deadline WRONG</code>.</strong> The "give reasons for the delay" item got "Applies where notification is not made within 72 hours". <code>validate</code> passed it, because 72 really is in the quote. Deterministic checks verify <em>evidence</em>. Only ground truth catches wrong <em>meaning</em>.</li>
+</ul>
+
+<h3>Step 3: raise k, measure again</h3>
+<pre>uv run lab.py extract "personal data breach notification" --k 15
+uv run lab.py validate
+uv run lab.py score</pre>
+<p>Mine: <strong>recall 60%, precision 43%</strong>. Recall went up because more of Articles 33–34 were retrieved. Precision fell, but read the <code>EXTRA</code> lines before you believe it:</p>
+<ul>
+<li><strong>Invented labels.</strong> The model wrote <code>Article 33(3)(a)</code>, which isn't a real chunk label. <code>validate</code> flagged it. The fix comes from lesson 4's rule 1: make <code>article</code> an <em>enum of the retrieved labels</em>, so the model can't invent one.</li>
+<li><strong>Duplicates.</strong> It extracted 33(3) as a whole <em>and</em> as (a)–(d). Granularity again.</li>
+<li><strong>Out of scope.</strong> Article 19 holds real obligations, but the ground truth only covers Articles 33–34. It isn't wrong, so precision is <em>understated</em>.</li>
+</ul>
+
+<h2>What makes you sound senior</h2>
+<div class="card"><strong>1 · Error analysis beats the headline number.</strong> 43% precision looks bad, but most of the "errors" were label format and scope. Sort errors into types (missing, wrong value, null-vs-value, format, out of scope) and fix the biggest type first. Research uses this kind of error taxonomy (<a href="https://arxiv.org/pdf/2604.27906">arXiv 2604.27906</a>).</div>
+<div class="card"><strong>2 · Attribute every miss to a stage.</strong> If the chunk wasn't retrieved, it's a retrieval problem, and you fix it in lesson 3's territory. If the chunk was retrieved but the item is missing, it's an extraction problem. You can only split them because each run logs the retrieved labels.</div>
+<div class="card"><strong>3 · The matching rule is a design decision.</strong> The lab matches on article + addressee + keyword. Exact match is too strict for text fields, and an LLM judge is flexible but has to be checked itself. Per-field scores and per-object scores also tell different stories. One paper reports ~97.5% field-level F1 but ~62.7% object-level accuracy for the same system (<a href="https://arxiv.org/pdf/2604.27906">same paper</a>; also <a href="https://arxiv.org/html/2602.12247">ExtractBench</a>).</div>
+<div class="card"><strong>4 · Plan for non-determinism.</strong> The same prompt gave 1 item for 33(3) in one run and 4 in another. Evaluate across many documents and repeated runs, and gate changes with <em>thresholds</em> ("recall may not drop more than 2 points"), not exact equality.</div>
+
+<h2>Testing strategy: what goes where</h2>
+<div class="wrap"><table>
+<tr><th>Part</th><th>Test type</th><th>In this lab</th></tr>
+<tr><td>Parser, chunker, checkers, normalisers</td><td>Unit tests, deterministic, in CI</td><td><code>lab.py selftest</code>: 99 articles, whitespace-safe grounding, invented number detected</td></tr>
+<tr><td>LLM steps (retrieval + extraction)</td><td>Eval suite on a golden set; threshold gates on prompt and model changes</td><td><code>eval</code> (recall@k), <code>score</code> (precision/recall)</td></tr>
+<tr><td>Production</td><td>Layer A checks on every item; failures go to a human review queue; dashboards of rates</td><td><code>validate</code>, as it would run in production</td></tr>
+</table></div>
+
+<hr>
+<h2>Check yourself</h2>
+
+<div class="quiz" data-answer="2"><p class="q">1. <code>validate</code> passed the "reasons for delay" item, but <code>score</code> says its deadline is wrong. Why?</p>
+<button>Validator has a bug there</button><button>Ground truth file is wrong</button><button>Checks verify evidence, not meaning</button><button>Normalization removed the quote numbers</button>
+<p class="why">The 72 really is in the quote, so the evidence is real. The interpretation is wrong, and only a comparison with known answers catches that.</p></div>
+
+<div class="quiz" data-answer="0"><p class="q">2. Recall is 40% at k=5, and three of the missed items' chunks were never retrieved. What's limiting it?</p>
+<button>Retrieval caps extraction recall here</button><button>Model too small for task</button><button>Schema lacks enough optional fields</button><button>Ground truth too strict here</button>
+<p class="why">The model can't extract from text it never saw. Fix retrieval (k, hybrid, metadata) before you touch the prompt.</p></div>
+
+<div class="quiz" data-answer="3"><p class="q">3. The model outputs the label "Article 33(3)(a)", which isn't a chunk label. What's the best fix?</p>
+<button>Lower the precision threshold value</button><button>Retrain the embedding model weights</button><button>Ask model to double check</button><button>Restrict label to retrieved enum</button>
+<p class="why">Make the invalid value impossible: a schema enum of the retrieved labels. Prevention beats detection.</p></div>
+
+<div class="quiz" data-answer="1"><p class="q">4. Which layer runs on every single item in production?</p>
+<button>Full ground truth comparison scoring</button><button>Deterministic grounding and label checks</button><button>Manual expert review of everything</button><button>Retrieval recall at k twenty</button>
+<p class="why">Ground truth only exists for the test set, and humans are too slow to check everything. Deterministic checks are free and run everywhere. Failures go to people.</p></div>
+
+<div class="quiz" data-answer="2"><p class="q">5. (From lesson 4) Why should <code>deadline</code> allow null?</p>
+<button>Null values save output tokens</button><button>Pydantic needs optional fields always</button><button>Otherwise model fills disguised filler</button><button>Structured outputs reject plain strings</button>
+<p class="why">Without an honest "none", the model writes a sentence or invents a value. You saw it in the --strict run.</p></div>
+<p class="score" id="score"></p>
+
+<hr>
+<h2>In one paragraph</h2>
+<div class="card">"I'd evaluate in three layers. First, deterministic checks on every item: the label exists, the quote really appears in the source, and numbers in a value appear in its quote. Second, a hand-labelled ground-truth set, scored per item and per field and re-run on every prompt or model change. Third, production monitoring of failure and null rates, with a human review queue. In my prototype each layer caught something the others missed. A deadline had a real quote but the wrong meaning, and only ground truth caught that. And error analysis showed my '43% precision' was mostly label format and scope, not wrong data."</div>
+
+<h2>Go deeper (one source)</h2>
+<p><a href="https://arxiv.org/html/2602.12247">ExtractBench</a>. Read the abstract and the evaluation-methodology section (about 10 minutes). It covers per-field scoring, null handling, and "value F1" vs "grounding F1", which is the formal version of today's lab.</p>
+
+<div class="card">Anything unclear? <strong>Ask me in the terminal.</strong> For example: "how big should a golden set be?" or "when is an LLM judge OK?"</div>
+
+<nav class="course"><a href="0004-extraction.html">← Lesson 4</a><a href="../reference/tool-choices.html">Review: tool choices →</a></nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body></html>
